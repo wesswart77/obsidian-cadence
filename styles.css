@@ -12,6 +12,105 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+
+  /* Accent palette tokens — swapped by [data-accent-theme=...] blocks below.
+     Emerald defaults match the original Cadence green. */
+  --cad-accent-mid:        oklch(0.55 0.13 155);
+  --cad-accent-light:      oklch(0.78 0.12 155);
+  --cad-accent-faint:      oklch(0.85 0.07 155);
+  --cad-accent-deep:       oklch(0.40 0.08 155);
+  --cad-accent-dark-bg:    oklch(0.22 0.05 155);
+  --cad-accent-dark-text:  oklch(0.78 0.13 155);
+}
+
+/* Color themes (user-pickable in Settings → App → Color theme) */
+.cadence-app[data-accent-theme="ocean"] {
+  --cad-accent-mid:        oklch(0.60 0.12 230);
+  --cad-accent-light:      oklch(0.78 0.10 230);
+  --cad-accent-faint:      oklch(0.87 0.06 230);
+  --cad-accent-deep:       oklch(0.45 0.09 230);
+  --cad-accent-dark-bg:    oklch(0.22 0.05 230);
+  --cad-accent-dark-text:  oklch(0.78 0.11 230);
+}
+.cadence-app[data-accent-theme="indigo"] {
+  --cad-accent-mid:        oklch(0.55 0.15 275);
+  --cad-accent-light:      oklch(0.76 0.11 275);
+  --cad-accent-faint:      oklch(0.86 0.07 275);
+  --cad-accent-deep:       oklch(0.42 0.11 275);
+  --cad-accent-dark-bg:    oklch(0.22 0.06 275);
+  --cad-accent-dark-text:  oklch(0.78 0.13 275);
+}
+.cadence-app[data-accent-theme="violet"] {
+  --cad-accent-mid:        oklch(0.58 0.17 310);
+  --cad-accent-light:      oklch(0.78 0.12 310);
+  --cad-accent-faint:      oklch(0.87 0.07 310);
+  --cad-accent-deep:       oklch(0.44 0.12 310);
+  --cad-accent-dark-bg:    oklch(0.23 0.06 310);
+  --cad-accent-dark-text:  oklch(0.79 0.14 310);
+}
+.cadence-app[data-accent-theme="rose"] {
+  --cad-accent-mid:        oklch(0.62 0.17 15);
+  --cad-accent-light:      oklch(0.80 0.11 15);
+  --cad-accent-faint:      oklch(0.88 0.06 15);
+  --cad-accent-deep:       oklch(0.48 0.13 15);
+  --cad-accent-dark-bg:    oklch(0.24 0.07 15);
+  --cad-accent-dark-text:  oklch(0.80 0.14 15);
+}
+.cadence-app[data-accent-theme="amber"] {
+  --cad-accent-mid:        oklch(0.70 0.15 70);
+  --cad-accent-light:      oklch(0.84 0.11 70);
+  --cad-accent-faint:      oklch(0.90 0.07 70);
+  --cad-accent-deep:       oklch(0.55 0.12 70);
+  --cad-accent-dark-bg:    oklch(0.25 0.06 70);
+  --cad-accent-dark-text:  oklch(0.82 0.14 70);
+}
+
+/* ─────────── Spotlight (fuzzy quick-switcher, ⌘K) ─────────── */
+.cad-spotlight .prompt-input-container { padding: 14px 16px; }
+.cad-spotlight .prompt-input {
+  font-size: 15px; font-weight: 500;
+  padding: 10px 12px;
+}
+.cad-spotlight .prompt-results { padding: 4px 0; max-height: 440px; }
+.cad-spotlight-item {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.cad-spotlight-item .cad-spotlight-icon {
+  width: 28px; height: 28px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--cad-accent-mid);
+  background: color-mix(in oklch, var(--cad-accent-mid) 14%, transparent);
+}
+.cad-spotlight-item .cad-spotlight-icon svg { width: 15px; height: 15px; }
+.cad-spotlight-body { min-width: 0; }
+.cad-spotlight-title {
+  font-size: 14px; font-weight: 600; color: var(--text-normal);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cad-spotlight-sub {
+  font-size: 11.5px; color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.cad-spotlight-kind {
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-faint);
+  padding: 3px 7px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cad-spotlight-item[data-kind="surface"] .cad-spotlight-icon {
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+}
+.cad-spotlight-item.is-selected {
+  background: color-mix(in oklch, var(--cad-accent-mid) 10%, var(--background-secondary));
 }
 
 .cad-app-topbar {
@@ -57,9 +156,9 @@
 .cadence-app.cad-dark .cad-app-topbar-meta { color: #6f6f6f; }
 .cadence-app.cad-dark .cad-app-nav-item        { color: #b3b3b3; }
 .cadence-app.cad-dark .cad-app-nav-item:hover  { background: #2a2a2a; }
-.cadence-app.cad-dark .cad-app-nav-item.active { background: oklch(0.22 0.05 155); color: oklch(0.78 0.13 155); }
+.cadence-app.cad-dark .cad-app-nav-item.active { background: var(--cad-accent-dark-bg); color: var(--cad-accent-dark-text); }
 .cadence-app.cad-dark .cad-app-nav-icon        { color: #999999; }
-.cadence-app.cad-dark .cad-app-nav-item.active .cad-app-nav-icon { color: oklch(0.78 0.13 155); }
+.cadence-app.cad-dark .cad-app-nav-item.active .cad-app-nav-icon { color: var(--cad-accent-dark-text); }
 .cadence-app.cad-dark .cad-nav-group-head      { color: #6f6f6f; }
 
 /* Page header + section labels */
@@ -189,9 +288,9 @@
 
 /* Project chip */
 .cadence-app.cad-dark .cad-rem-project-chip {
-  background: oklch(0.22 0.05 155);
-  color: oklch(0.78 0.13 155);
-  border-color: oklch(0.40 0.08 155);
+  background: var(--cad-accent-dark-bg);
+  color: var(--cad-accent-dark-text);
+  border-color: var(--cad-accent-deep);
 }
 
 /* Empty state copy */
@@ -416,8 +515,8 @@ body.theme-dark .cadence-app.cad-dark .cad-btn:hover {
   width: 4px;
   background: var(--background-modifier-border);
 }
-.cad-stat-card[data-accent="emerald"]::before { background: oklch(0.55 0.13 155); }
-.cad-stat-card[data-accent="mint"]::before    { background: oklch(0.78 0.12 155); }
+.cad-stat-card[data-accent="emerald"]::before { background: var(--cad-accent-mid); }
+.cad-stat-card[data-accent="mint"]::before    { background: var(--cad-accent-light); }
 .cad-stat-card[data-accent="sky"]::before     { background: oklch(0.65 0.10 230); }
 .cad-stat-card[data-accent="warn"]::before    { background: oklch(0.72 0.14 70); }
 .cad-stat-card[data-accent="rose"]::before    { background: oklch(0.65 0.14 25); }
@@ -556,8 +655,8 @@ body.theme-dark .cadence-app.cad-dark .cad-btn:hover {
 .cad-briefing-icon { font-size: 16px; flex-shrink: 0; line-height: 1; }
 .cad-briefing-text { flex: 1; min-width: 0; }
 
-.cad-briefing-row.cad-tone-emerald { border-left-color: oklch(0.55 0.13 155); }
-.cad-briefing-row.cad-tone-mint    { border-left-color: oklch(0.78 0.12 155); }
+.cad-briefing-row.cad-tone-emerald { border-left-color: var(--cad-accent-mid); }
+.cad-briefing-row.cad-tone-mint    { border-left-color: var(--cad-accent-light); }
 .cad-briefing-row.cad-tone-sky     { border-left-color: oklch(0.65 0.10 230); }
 .cad-briefing-row.cad-tone-warn    { border-left-color: oklch(0.72 0.14 70); }
 .cad-briefing-row.cad-tone-rose    { border-left-color: oklch(0.65 0.14 25); }
@@ -594,8 +693,8 @@ body.theme-dark .cadence-app.cad-dark .cad-btn:hover {
   height: 3px;
   background: var(--background-modifier-border);
 }
-.cad-home-card[data-tone="emerald"]::before { background: oklch(0.55 0.13 155); }
-.cad-home-card[data-tone="mint"]::before    { background: oklch(0.78 0.12 155); }
+.cad-home-card[data-tone="emerald"]::before { background: var(--cad-accent-mid); }
+.cad-home-card[data-tone="mint"]::before    { background: var(--cad-accent-light); }
 .cad-home-card[data-tone="sky"]::before     { background: oklch(0.65 0.10 230); }
 .cad-home-card[data-tone="warn"]::before    { background: oklch(0.72 0.14 70); }
 .cad-home-card[data-tone="rose"]::before    { background: oklch(0.65 0.14 25); }
@@ -679,8 +778,8 @@ body.theme-dark .cadence-app.cad-dark .cad-btn:hover {
 }
 [data-pct-band="rose"]    .cad-proj-progress-fill { background: oklch(0.65 0.14 25); }
 [data-pct-band="warn"]    .cad-proj-progress-fill { background: oklch(0.72 0.14 70); }
-[data-pct-band="mint"]    .cad-proj-progress-fill { background: oklch(0.78 0.12 155); }
-[data-pct-band="emerald"] .cad-proj-progress-fill { background: oklch(0.55 0.13 155); }
+[data-pct-band="mint"]    .cad-proj-progress-fill { background: var(--cad-accent-light); }
+[data-pct-band="emerald"] .cad-proj-progress-fill { background: var(--cad-accent-mid); }
 
 /* ─────────── Project cards (Projects surface) ─────────── */
 .cad-proj-grid {
@@ -1273,14 +1372,14 @@ select.cad-form-input { appearance: auto; padding-right: 28px; }
 }
 .cad-bar {
   width: 100%; min-height: 2px;
-  background: oklch(0.78 0.12 155);
+  background: var(--cad-accent-light);
   border-radius: 3px 3px 0 0;
   transition: opacity 100ms ease, background 100ms ease;
 }
 .cad-bar[data-band="empty"] { background: var(--background-modifier-border); min-height: 4px; opacity: 0.5; }
-.cad-bar[data-band="low"]   { background: oklch(0.85 0.07 155); }
-.cad-bar[data-band="mid"]   { background: oklch(0.78 0.12 155); }
-.cad-bar[data-band="high"]  { background: oklch(0.55 0.13 155); }
+.cad-bar[data-band="low"]   { background: var(--cad-accent-faint); }
+.cad-bar[data-band="mid"]   { background: var(--cad-accent-light); }
+.cad-bar[data-band="high"]  { background: var(--cad-accent-mid); }
 .cad-bar-label {
   font-size: 10px; color: var(--text-faint);
   font-family: var(--font-monospace);

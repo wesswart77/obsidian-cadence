@@ -279,6 +279,7 @@ const DEFAULT_SETTINGS = {
   collapsedGroups: {},
   currency: 'USD',
   cadenceAppDark: false,
+  accentTheme: 'emerald',
   taskProjectLinks: {},
   modules: {
     crm: true,
@@ -2250,6 +2251,155 @@ class CadenceConfirmModal extends obsidian.Modal {
   }
 }
 
+/* ─────────── Spotlight — fuzzy quick-switcher across every entity ─────────── */
+const SPOTLIGHT_KIND_META = {
+  contact:      { label: 'Contact',      icon: 'user',          folder: 'Cadence/Contacts' },
+  company:      { label: 'Company',      icon: 'building',      folder: 'Cadence/Companies' },
+  deal:         { label: 'Deal',         icon: 'coins',         folder: 'Cadence/Pipeline' },
+  project:      { label: 'Project',      icon: 'kanban-square', folder: 'Cadence/Projects' },
+  activity:     { label: 'Activity',     icon: 'activity',      folder: 'Cadence/Activities' },
+  partner:      { label: 'Partner',      icon: 'handshake',     folder: 'Cadence/Partners' },
+  registration: { label: 'Registration', icon: 'clipboard-check', folder: 'Cadence/Registrations' },
+  commission:   { label: 'Commission',   icon: 'badge-dollar-sign', folder: 'Cadence/Commissions' },
+  lead:         { label: 'Lead',         icon: 'target',        folder: 'Cadence/Leads' },
+  certification:{ label: 'Certification',icon: 'award',         folder: 'Cadence/Certifications' },
+  sequence:     { label: 'Sequence',     icon: 'list-ordered',  folder: 'Cadence/Sequences' },
+  surface:      { label: 'Jump to',      icon: 'compass',       folder: '' },
+  reminder:     { label: 'Reminder',     icon: 'bell',          folder: '' },
+};
+
+class CadenceSpotlightModal extends obsidian.SuggestModal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.setPlaceholder('Search contacts, deals, projects, activities, or jump to any surface…');
+    this.setInstructions([
+      { command: '↑↓', purpose: 'navigate' },
+      { command: '↵',  purpose: 'open' },
+      { command: 'esc', purpose: 'close' },
+    ]);
+    this.modalEl.addClass('cad-spotlight');
+    this._items = this._collect();
+  }
+
+  _collect() {
+    const out = [];
+    // 1. Every Cadence entity file, keyed by entity folder.
+    for (const [key, def] of Object.entries(ENTITIES)) {
+      const folder = def.folder;
+      const files = this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + '/'));
+      files.forEach((file) => {
+        const cache = this.app.metadataCache.getFileCache(file);
+        const fm = (cache && cache.frontmatter) || {};
+        const primaryField = (def.fields || []).find((f) => f.primary);
+        const primaryKey = primaryField ? primaryField.key : 'name';
+        const title = fm[primaryKey] || file.basename;
+        const subtitle = this._subtitle(key, fm);
+        out.push({ kind: key, title: String(title), subtitle, file, path: file.path });
+      });
+    }
+    // 2. Open reminders (inbox).
+    (this.plugin.settings.reminders || [])
+      .filter((r) => !r.done)
+      .forEach((r) => {
+        out.push({
+          kind: 'reminder',
+          title: r.text || '(untitled reminder)',
+          subtitle: r.when ? reminderTimeStr(r.when) : 'Inbox',
+          reminder: r,
+        });
+      });
+    // 3. Navigable surfaces.
+    ALL_SURFACES.forEach((s) => {
+      out.push({ kind: 'surface', title: s.label, subtitle: s.desc || '', surfaceId: s.id });
+    });
+    return out;
+  }
+
+  _subtitle(kind, fm) {
+    if (!fm) return '';
+    switch (kind) {
+      case 'contact': {
+        const parts = [];
+        const comp = Array.isArray(fm.company) ? fm.company[0] : fm.company;
+        if (comp) parts.push(String(comp).replace(/\[\[|\]\]/g, ''));
+        const role = Array.isArray(fm.role) ? fm.role[0] : fm.role;
+        if (role) parts.push(String(role));
+        return parts.join(' · ');
+      }
+      case 'company': return [fm.industry, fm.size].filter(Boolean).join(' · ');
+      case 'deal': {
+        const parts = [];
+        if (fm.stage) parts.push(String(fm.stage));
+        if (fm.value != null) parts.push(formatCurrency ? formatCurrency(fm.value) : String(fm.value));
+        return parts.join(' · ');
+      }
+      case 'project': return [fm.status, fm.priority ? `prio ${fm.priority}` : null].filter(Boolean).join(' · ');
+      case 'activity': return [fm.type, fm.when ? String(fm.when).slice(0, 10) : null].filter(Boolean).join(' · ');
+      case 'partner': return [fm.tier, fm.status].filter(Boolean).join(' · ');
+      case 'registration': return [fm.partner, fm.status].filter(Boolean).join(' · ');
+      case 'commission': return [fm.partner, fm.status].filter(Boolean).join(' · ');
+      case 'lead': return [fm.company, fm.status].filter(Boolean).join(' · ');
+      default: return '';
+    }
+  }
+
+  _score(item, q) {
+    if (!q) return 1;
+    const t = (item.title || '').toLowerCase();
+    const s = (item.subtitle || '').toLowerCase();
+    if (t === q) return 1000;
+    if (t.startsWith(q)) return 500 - t.length;
+    const ti = t.indexOf(q);
+    if (ti >= 0) return 200 - ti - t.length * 0.1;
+    // subsequence match on title
+    let qi = 0;
+    for (let i = 0; i < t.length && qi < q.length; i++) if (t[i] === q[qi]) qi++;
+    if (qi === q.length) return 80 - (t.length - q.length) * 0.5;
+    // fall back to subtitle substring
+    if (s.indexOf(q) >= 0) return 40;
+    return 0;
+  }
+
+  getSuggestions(query) {
+    const q = (query || '').trim().toLowerCase();
+    if (!q) return this._items.slice(0, 50);
+    const scored = [];
+    for (const it of this._items) {
+      const sc = this._score(it, q);
+      if (sc > 0) scored.push({ it, sc });
+    }
+    scored.sort((a, b) => b.sc - a.sc);
+    return scored.slice(0, 50).map((x) => x.it);
+  }
+
+  renderSuggestion(item, el) {
+    el.addClass('cad-spotlight-item');
+    el.setAttribute('data-kind', item.kind);
+    const meta = SPOTLIGHT_KIND_META[item.kind] || SPOTLIGHT_KIND_META.surface;
+    const iconWrap = el.createDiv({ cls: 'cad-spotlight-icon' });
+    try { obsidian.setIcon(iconWrap, meta.icon); } catch (_) { }
+    const body = el.createDiv({ cls: 'cad-spotlight-body' });
+    body.createDiv({ cls: 'cad-spotlight-title', text: item.title });
+    if (item.subtitle) body.createDiv({ cls: 'cad-spotlight-sub', text: item.subtitle });
+    el.createDiv({ cls: 'cad-spotlight-kind', text: meta.label });
+  }
+
+  onChooseSuggestion(item) {
+    if (item.kind === 'surface') {
+      this.plugin.openApp(item.surfaceId);
+      return;
+    }
+    if (item.kind === 'reminder') {
+      this.plugin.openApp('planner.inbox');
+      return;
+    }
+    if (item.file) {
+      this.app.workspace.openLinkText(item.file.path, '', false);
+    }
+  }
+}
+
 class CadenceWidgetCreateModal extends obsidian.Modal {
   constructor(app, entityKey, onSubmit) {
     super(app);
@@ -2871,6 +3021,7 @@ class CadenceAppView extends obsidian.ItemView {
       root.empty();
       root.addClass('cadence-app');
       root.toggleClass('cad-dark', !!this.plugin.settings.cadenceAppDark);
+      root.setAttribute('data-accent-theme', this.plugin.settings.accentTheme || 'emerald');
 
     const active = this._resolveSurface(this.mode) || SURFACE_BY_ID['planner.today'];
 
@@ -2888,6 +3039,12 @@ class CadenceAppView extends obsidian.ItemView {
     brand.createSpan({ cls: 'cad-app-brand-text', text: 'Cadence' });
 
     const topRight = topbar.createDiv({ cls: 'cad-app-topbar-right' });
+
+    /* Spotlight — open fuzzy quick-switcher (⌘K / Ctrl+K). */
+    const spotlightBtn = topRight.createEl('button', { cls: 'cad-topbar-icon-btn' });
+    try { obsidian.setIcon(spotlightBtn, 'search'); } catch (_) { }
+    spotlightBtn.title = 'Spotlight — find anything (⌘K)';
+    spotlightBtn.addEventListener('click', () => new CadenceSpotlightModal(this.app, this.plugin).open());
 
     /* Cadence-app dark mode toggle (scoped — does NOT touch Obsidian's mode) */
     const dark = !!this.plugin.settings.cadenceAppDark;
@@ -10319,6 +10476,26 @@ class CadenceSettingTab extends obsidian.PluginSettingTab {
         .onChange(async (v) => { this.plugin.settings.journalHeading = v; await this.plugin.saveSettings(); }));
 
     new obsidian.Setting(containerEl)
+      .setName('Color theme')
+      .setDesc('Pick the accent palette used across the Cadence app — buttons, highlights, charts and progress bars.')
+      .addDropdown((d) => {
+        [
+          ['emerald', 'Emerald (default)'],
+          ['ocean',   'Ocean'],
+          ['indigo',  'Indigo'],
+          ['violet',  'Violet'],
+          ['rose',    'Rose'],
+          ['amber',   'Amber'],
+        ].forEach(([k, l]) => d.addOption(k, l));
+        d.setValue(this.plugin.settings.accentTheme || 'emerald');
+        d.onChange(async (v) => {
+          this.plugin.settings.accentTheme = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshOpenViews();
+        });
+      });
+
+    new obsidian.Setting(containerEl)
       .setName('Currency')
       .setDesc('Used to format money values across Pipeline, Reports and Commissions.')
       .addDropdown((d) => {
@@ -11311,6 +11488,14 @@ class CadencePlugin extends obsidian.Plugin {
       id: 'open-cadence-inbox',
       name: 'Open Cadence — Inbox',
       callback: () => this.openApp('planner.inbox'),
+    });
+
+    // ─── Spotlight — fuzzy quick-switcher across every Cadence entity ───
+    this.addCommand({
+      id: 'cadence-spotlight',
+      name: 'Spotlight — find anything in Cadence',
+      hotkeys: [{ modifiers: ['Mod'], key: 'k' }],
+      callback: () => new CadenceSpotlightModal(this.app, this).open(),
     });
 
     this.addCommand({
