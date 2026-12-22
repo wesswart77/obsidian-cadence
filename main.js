@@ -292,6 +292,8 @@ const DEFAULT_SETTINGS = {
   customPages: [],
   pageLayouts: {},
   pageKanbanGroupBy: {},
+  pageSort: {},
+  blockSort: {},
   crossSections: [],
   cadenceApiUrl: '',
   cadenceApiToken: '',
@@ -3333,8 +3335,17 @@ class CadenceAppView extends obsidian.ItemView {
 
     const activeFilters = {};
     let searchVal = '';
-    let currentSortField = def.columns[0] || '';
-    let currentSortAsc = true;
+    // Persisted sort per-mode. Date-dominant entities (Activity) default to
+    // newest-first; everything else keeps the first column ascending.
+    const savedSort = (this.plugin.settings.pageSort || {})[mode];
+    const dateCol = def.columns.find((k) => {
+      const fd = def.fields.find((f) => f.key === k);
+      return fd && fd.type === 'date';
+    });
+    const defaultSortField = dateCol || def.columns[0] || '';
+    const defaultSortAsc = dateCol ? false : true;
+    let currentSortField = savedSort && savedSort.field ? savedSort.field : defaultSortField;
+    let currentSortAsc = savedSort && typeof savedSort.asc === 'boolean' ? savedSort.asc : defaultSortAsc;
 
     filterableKeys.forEach(k => {
       const fdef = def.fields.find(f => f.key === k);
@@ -3473,19 +3484,23 @@ class CadenceAppView extends obsidian.ItemView {
           th.style.cursor = 'pointer';
           th.style.userSelect = 'none';
           const thSpan = th.createSpan({ text: f.label + ' ' });
-          const indicator = th.createSpan({ text: f.key === currentSortField ? '▲' : '↕' });
-          indicator.style.opacity = f.key === currentSortField ? '1' : '0.4';
+          const isActive = f.key === currentSortField;
+          const indicator = th.createSpan({ text: isActive ? (currentSortAsc ? '▲' : '▼') : '↕' });
+          indicator.style.opacity = isActive ? '1' : '0.4';
           indicator.style.marginLeft = '4px';
 
           headers.push({ key: f.key, th, indicator });
 
-          th.addEventListener('click', () => {
+          th.addEventListener('click', async () => {
             if (currentSortField === f.key) {
               currentSortAsc = !currentSortAsc;
             } else {
               currentSortField = f.key;
               currentSortAsc = true;
             }
+            if (!this.plugin.settings.pageSort) this.plugin.settings.pageSort = {};
+            this.plugin.settings.pageSort[mode] = { field: currentSortField, asc: currentSortAsc };
+            await this.plugin.saveSettings();
             renderContent();
           });
         });
@@ -4268,7 +4283,7 @@ class CadenceAppView extends obsidian.ItemView {
 
   }
 
-  _renderEntityTable(parent, entityKey, filteredList, columns) {
+  _renderEntityTable(parent, entityKey, filteredList, columns, opts = {}) {
     const def = ENTITIES[entityKey];
     if (!def) return;
 
@@ -4283,12 +4298,62 @@ class CadenceAppView extends obsidian.ItemView {
     const table = tableWrap.createEl('table', { cls: 'cad-table' });
     const cols = columns.map((k) => def.fields.find((f) => f.key === k)).filter(Boolean);
 
+    // Default sort: first date column descending (newest first), else first column ascending.
+    const firstDateCol = cols.find((f) => f.type === 'date');
+    const defaultSortField = firstDateCol ? firstDateCol.key : (cols[0] ? cols[0].key : '');
+    const defaultSortAsc = firstDateCol ? false : true;
+    const sortId = opts.sortId || `block:${entityKey}`;
+    const savedSort = (this.plugin.settings.blockSort || {})[sortId];
+    let sortField = savedSort && savedSort.field ? savedSort.field : defaultSortField;
+    let sortAsc = savedSort && typeof savedSort.asc === 'boolean' ? savedSort.asc : defaultSortAsc;
+
+    const sortedList = () => {
+      if (!sortField) return filteredList.slice();
+      const fdef = def.fields.find((f) => f.key === sortField);
+      const ftype = fdef ? fdef.type : 'text';
+      return filteredList.slice().sort((a, b) => {
+        let valA = entityValue(a, sortField, def);
+        let valB = entityValue(b, sortField, def);
+        if (valA && typeof valA === 'string') valA = valA.replace(/^\[\[|\]\]$/g, '').trim();
+        if (valB && typeof valB === 'string') valB = valB.replace(/^\[\[|\]\]$/g, '').trim();
+        if (valA == null) valA = '';
+        if (valB == null) valB = '';
+        let diff = 0;
+        if (ftype === 'number' || ftype === 'currency') {
+          diff = Number(valA) - Number(valB);
+        } else if (ftype === 'date') {
+          diff = (new Date(valA).getTime() || 0) - (new Date(valB).getTime() || 0);
+        } else {
+          diff = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return sortAsc ? diff : -diff;
+      });
+    };
+
     const thead = table.createEl('thead');
     const trh = thead.createEl('tr');
-    cols.forEach((f) => trh.createEl('th', { text: f.label }));
+    cols.forEach((f) => {
+      const th = trh.createEl('th');
+      th.style.cursor = 'pointer';
+      th.style.userSelect = 'none';
+      th.createSpan({ text: f.label + ' ' });
+      const isActive = f.key === sortField;
+      const indicator = th.createSpan({ text: isActive ? (sortAsc ? '▲' : '▼') : '↕' });
+      indicator.style.opacity = isActive ? '1' : '0.4';
+      indicator.style.marginLeft = '4px';
+      th.addEventListener('click', async () => {
+        if (sortField === f.key) sortAsc = !sortAsc;
+        else { sortField = f.key; sortAsc = true; }
+        if (!this.plugin.settings.blockSort) this.plugin.settings.blockSort = {};
+        this.plugin.settings.blockSort[sortId] = { field: sortField, asc: sortAsc };
+        await this.plugin.saveSettings();
+        tableWrap.remove();
+        this._renderEntityTable(parent, entityKey, filteredList, columns, opts);
+      });
+    });
 
     const tbody = table.createEl('tbody');
-    filteredList.forEach((e) => {
+    sortedList().forEach((e) => {
       const tr = tbody.createEl('tr', { cls: 'cad-row' });
       cols.forEach((f, i) => {
         const td = tr.createEl('td');
@@ -5587,7 +5652,8 @@ priority: normal
 
     if (viewType === 'table') {
       const columns = def.columns || [def.fields[0].key];
-      this._renderEntityTable(secWrap, targetEntity, filteredList, columns);
+      const sortId = `cross:${targetEntity}:${linkField}:${parentName}`;
+      this._renderEntityTable(secWrap, targetEntity, filteredList, columns, { sortId });
     } else if (viewType === 'tile') {
       const grid = secWrap.createDiv({ cls: 'cad-proj-grid' });
       filteredList.forEach(e => {
@@ -6014,7 +6080,8 @@ priority: normal
 
       if (config.viewType === 'table') {
         const columns = def.columns || [def.fields[0].key];
-        this._renderEntityTable(secWrap, config.targetEntity, filteredList, columns);
+        const sortId = `cross:${config.targetEntity}:${config.linkField}:${parentName}`;
+        this._renderEntityTable(secWrap, config.targetEntity, filteredList, columns, { sortId });
       } else if (config.viewType === 'tile') {
         const grid = secWrap.createDiv({ attr: { style: 'display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 12px;' } });
         filteredList.forEach(e => {
