@@ -463,9 +463,10 @@ function pctBand(pct) {
 
 
 /* ─────────── TaskNotes Integration Helpers ─────────── */
+const TASKNOTES_FOLDER = 'TaskNotes/Tasks';
+
 function listTaskNotesTasks(app) {
-  const folderPath = "TaskNotes/Tasks";
-  const folder = app.vault.getAbstractFileByPath(folderPath);
+  const folder = app.vault.getAbstractFileByPath(TASKNOTES_FOLDER);
   if (!folder || !folder.children) return [];
   const tasks = [];
   const walk = (node) => {
@@ -497,7 +498,10 @@ function listTaskNotesTasksForFile(app, file) {
   return allTasks.filter(t => {
     if (!t.projects) return false;
     const links = parseLinkValues(t.projects);
-    return links.some(l => l.target === name);
+    return links.some(({ target }) => {
+      const dest = app.metadataCache.getFirstLinkpathDest(target, t.file.path);
+      return dest ? dest.path === file.path : target === name;
+    });
   });
 }
 
@@ -510,7 +514,7 @@ async function toggleTaskNotesTask(app, taskFile, checked) {
 
 async function appendTaskNotesTask(app, text, date = new Date()) {
   const ymdStr = ymd(date);
-  const folderPath = "TaskNotes/Tasks";
+  const folderPath = TASKNOTES_FOLDER;
   await ensureFolderSync(app, folderPath);
 
   const cleanTitle = text.replace(/[\\/:*?"<>|]/g, '').trim();
@@ -3056,12 +3060,22 @@ class CadenceAppView extends obsidian.ItemView {
       if (this._modeUsesEntityFolder(file.path)) return this.render();
     }));
 
+    // Wait for indexed frontmatter and update only the task cards, preserving edits elsewhere.
+    const refreshTasks = obsidian.debounce(() => {
+      this._taskRefreshers.forEach(refresh => refresh());
+    }, 100);
+    this.register(() => refreshTasks.cancel());
+    const taskChanged = (path) => {
+      if (this._taskRefreshers.length && path?.startsWith(TASKNOTES_FOLDER + '/')) refreshTasks();
+    };
+
     const entityRefresh = (file) => {
       if (this.detailFile && file && file.path === this.detailFile.path) return;
       if (this._modeUsesEntityFolder(file && file.path)) this.render();
     };
     this.registerEvent(this.app.vault.on('create', entityRefresh));
     this.registerEvent(this.app.vault.on('delete', (file) => {
+      taskChanged(file?.path);
       if (this.detailFile && file && file.path === this.detailFile.path) {
         this.closeEntityDetail();
         return;
@@ -3069,10 +3083,13 @@ class CadenceAppView extends obsidian.ItemView {
       entityRefresh(file);
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      taskChanged(oldPath);
+      taskChanged(file?.path);
       if (this.detailFile && file && file.path === this.detailFile.path) return;
       if (this._modeUsesEntityFolder(file && file.path) || this._modeUsesEntityFolder(oldPath)) this.render();
     }));
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+      taskChanged(file?.path);
       if (this.detailFile && file && file.path === this.detailFile.path) {
         if (this.app.workspace.getActiveLeaf() === this.leaf) return;
         return this.render();
@@ -3104,6 +3121,7 @@ class CadenceAppView extends obsidian.ItemView {
     this._needsRenderAgain = false;
     try {
       const root = this.containerEl.children[1];
+      this._taskRefreshers = [];
       root.empty();
       root.addClass('cadence-app');
       root.toggleClass('cad-dark', !!this.plugin.settings.cadenceAppDark);
@@ -5491,20 +5509,14 @@ class CadenceAppView extends obsidian.ItemView {
     const card = parent.createDiv({ cls: 'cad-pd-card' });
     const head = card.createDiv({ cls: 'cad-pd-card-head' });
 
-    let tasksList = tasks;
-    let fileTaskNotes = [];
-    if (this.plugin.settings.taskManagementSystem === 'tasknotes') {
-      fileTaskNotes = listTaskNotesTasksForFile(this.app, file);
-      tasksList = fileTaskNotes.map(t => ({ done: t.done, title: t.title }));
-    }
-
-    const open = tasksList.filter((t) => !t.done).length;
     const { cleanLabel } = parseHeaderKey(rawKey);
-    head.createDiv({ cls: 'cad-pd-card-title', text: `${cleanLabel.toUpperCase()} · ${open} open · ${tasksList.length - open} done` });
+    const heading = head.createDiv({ cls: 'cad-pd-card-title' });
     const addBtn = head.createEl('button', { cls: 'cad-btn cad-btn-sm', text: '+ Add' });
 
     const list = card.createDiv({ cls: 'cad-pd-checklist' });
     const renderRows = (items) => {
+      const open = items.filter(t => !t.done).length;
+      heading.setText(`${cleanLabel.toUpperCase()} · ${open} open · ${items.length - open} done`);
       list.empty();
       if (!items.length) {
         list.createDiv({ cls: 'cad-empty', text: 'No tasks yet.' });
@@ -5516,8 +5528,7 @@ class CadenceAppView extends obsidian.ItemView {
         cb.checked = !!t.done;
         cb.addEventListener('change', async () => {
           if (this.plugin.settings.taskManagementSystem === 'tasknotes') {
-            const taskObj = fileTaskNotes[idx];
-            await toggleTaskNotesTask(this.app, taskObj.file, cb.checked);
+            await toggleTaskNotesTask(this.app, t.file, cb.checked);
           } else {
             items[idx].done = cb.checked;
             await this._commitTasks(file, items, flashSaved, false, rawKey);
@@ -5528,14 +5539,13 @@ class CadenceAppView extends obsidian.ItemView {
         });
 
         if (this.plugin.settings.taskManagementSystem === 'tasknotes') {
-          const taskObj = fileTaskNotes[idx];
           const taskLink = row.createEl('a', { cls: 'cad-task-text', text: t.title || 'Untitled Task' });
           taskLink.style.cursor = 'pointer';
           taskLink.style.flex = '1';
           taskLink.style.marginRight = '8px';
           taskLink.addEventListener('click', (ev) => {
             ev.preventDefault();
-            this.app.workspace.openLinkText(taskObj.file.path, '', false);
+            this.app.workspace.openLinkText(t.file.path, '', false);
           });
         } else {
           const titleInp = row.createEl('input', { type: 'text', cls: 'cad-pd-task-title' });
@@ -5594,10 +5604,24 @@ class CadenceAppView extends obsidian.ItemView {
       });
     };
 
-    renderRows(tasksList);
+    if (this.plugin.settings.taskManagementSystem === 'tasknotes') {
+      const refresh = () => renderRows(listTaskNotesTasksForFile(this.app, file));
+      this._taskRefreshers.push(refresh);
+      refresh();
+    } else {
+      renderRows(tasks);
+    }
 
     addBtn.addEventListener('click', async () => {
       if (this.plugin.settings.taskManagementSystem === 'tasknotes') {
+        // The global command can inherit a different active Markdown tab.
+        const taskNotes = this.app.plugins?.getPlugin?.('tasknotes');
+        if (typeof taskNotes?.openTaskCreationModal === 'function') {
+          const link = this.app.metadataCache.fileToLinktext(file, '', true);
+          taskNotes.openTaskCreationModal({ projects: [`[[${link}]]`] });
+          return;
+        }
+
         const commandId = "tasknotes:create-new-task";
         const hasCommand = this.app.commands && this.app.commands.commands && this.app.commands.commands[commandId];
         if (hasCommand) {
@@ -5612,7 +5636,7 @@ class CadenceAppView extends obsidian.ItemView {
         });
         if (!text) return;
 
-        const folderPath = "TaskNotes/Tasks";
+        const folderPath = TASKNOTES_FOLDER;
         await ensureFolderSync(this.app, folderPath);
         const cleanTitle = text.replace(/[\\/:*?"<>|]/g, '').trim();
         let filename = `${folderPath}/${cleanTitle}.md`;
