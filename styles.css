@@ -65,6 +65,55 @@
   --cad-accent-dark-text:  oklch(0.82 0.14 70);
 }
 
+/* ─────────── What's new modal ─────────── */
+.cad-whats-new { padding: 8px 4px; max-width: 560px; }
+.cad-whats-new-head {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 8px;
+}
+.cad-whats-new-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.cad-whats-new-mark {
+  font-size: 22px; color: var(--cad-accent-mid); line-height: 1;
+}
+.cad-whats-new-block { margin-top: 18px; }
+.cad-whats-new-block h3 {
+  margin: 0 0 10px 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.cad-whats-new-list { margin: 0; padding: 0; list-style: none; }
+.cad-whats-new-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: 14px; line-height: 1.45;
+  color: var(--text-normal);
+}
+.cad-whats-new-list li:last-child { border-bottom: none; }
+.cad-whats-new-emoji { margin-right: 6px; }
+.cad-whats-new-thanks {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: color-mix(in oklch, var(--cad-accent-mid) 10%, transparent);
+  border-left: 3px solid var(--cad-accent-mid);
+  border-radius: 4px;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-normal);
+}
+.cad-whats-new-footer {
+  margin-top: 22px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.cad-whats-new-bmac {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.cad-whats-new-bmac:hover { color: var(--cad-accent-mid); text-decoration: underline; }
+
 /* ─────────── Spotlight (fuzzy quick-switcher, ⌘K) ─────────── */
 .cad-spotlight .prompt-input-container { padding: 14px 16px; }
 .cad-spotlight .prompt-input {

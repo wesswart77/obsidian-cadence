@@ -294,6 +294,7 @@ const DEFAULT_SETTINGS = {
   pageKanbanGroupBy: {},
   pageSort: {},
   blockSort: {},
+  lastSeenVersion: '',
   crossSections: [],
   cadenceApiUrl: '',
   cadenceApiToken: '',
@@ -2250,6 +2251,89 @@ class CadenceConfirmModal extends obsidian.Modal {
     if (!this._responded && this.onCancel) {
       this.onCancel();
     }
+  }
+}
+
+/* ─────────── What's new — shown once after each update ─────────── */
+const WHATS_NEW = {
+  '0.16.2': {
+    title: "What's new in Cadence 0.16.2",
+    highlights: [
+      { emoji: '🎉', text: "This \"What's new\" dialog! You'll see a short note on what's changed after each update." },
+    ],
+  },
+  '0.16.1': {
+    title: "What's new in Cadence 0.16.1",
+    highlights: [
+      { emoji: '🔁', text: "Sort order sticks — click a column header on Activities, Pipeline, Contacts… and it stays that way next time you open the list." },
+      { emoji: '📅', text: "Date-heavy screens like Activities now default to newest-first." },
+      { emoji: '🧩', text: "Related-activity blocks on Deals and Projects got sortable headers too, same newest-first default, each block remembers its own sort." },
+    ],
+    thanks: "Special thanks to Wanno for the detailed feedback that drove these fixes.",
+  },
+  '0.16.0': {
+    title: "What's new in Cadence 0.16.0",
+    highlights: [
+      { emoji: '✨', text: "Spotlight (⌘K / Ctrl+K) — fuzzy quick-switcher across every Cadence entity, reminders, and nav surface." },
+      { emoji: '🎨', text: "Six color themes — Emerald (default), Ocean, Indigo, Violet, Rose, Amber. Pick yours in Settings → App → Color theme." },
+    ],
+  },
+};
+
+/* Compare two semver-ish version strings. Returns -1/0/1. */
+function cmpVersion(a, b) {
+  const pa = String(a || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+class CadenceWhatsNewModal extends obsidian.Modal {
+  constructor(app, plugin, versions) {
+    super(app);
+    this.plugin = plugin;
+    this.versions = versions;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass('cad-whats-new');
+
+    const head = contentEl.createDiv({ cls: 'cad-whats-new-head' });
+    head.createSpan({ cls: 'cad-whats-new-mark', text: '◐' });
+    head.createEl('h2', { text: "What's new in Cadence" });
+
+    this.versions.forEach((v, idx) => {
+      const entry = WHATS_NEW[v];
+      if (!entry) return;
+      const block = contentEl.createDiv({ cls: 'cad-whats-new-block' });
+      block.createEl('h3', { text: entry.title });
+      const ul = block.createEl('ul', { cls: 'cad-whats-new-list' });
+      (entry.highlights || []).forEach((h) => {
+        const li = ul.createEl('li');
+        li.createSpan({ cls: 'cad-whats-new-emoji', text: h.emoji + ' ' });
+        li.createSpan({ text: h.text });
+      });
+      if (entry.thanks) {
+        block.createDiv({ cls: 'cad-whats-new-thanks', text: entry.thanks });
+      }
+    });
+
+    const footer = contentEl.createDiv({ cls: 'cad-whats-new-footer' });
+    const bmac = footer.createEl('a', {
+      text: 'Buy me a coffee ☕',
+      cls: 'cad-whats-new-bmac',
+      href: 'https://www.buymeacoffee.com/wesswart77',
+    });
+    bmac.setAttr('target', '_blank');
+    bmac.setAttr('rel', 'noopener');
+
+    const btn = footer.createEl('button', { text: 'Got it', cls: 'cad-btn primary' });
+    btn.addEventListener('click', () => this.close());
+    setTimeout(() => btn.focus(), 50);
   }
 }
 
@@ -11566,6 +11650,15 @@ class CadencePlugin extends obsidian.Plugin {
     });
 
     this.addCommand({
+      id: 'cadence-whats-new',
+      name: "What's new in Cadence",
+      callback: () => this.showWhatsNew(true),
+    });
+
+    // Show the "What's new" dialog once per update, after layout is ready.
+    this.app.workspace.onLayoutReady(() => this.showWhatsNew(false));
+
+    this.addCommand({
       id: 'cadence-import-csv',
       name: 'Import from CSV',
       callback: () => {
@@ -12368,6 +12461,43 @@ class CadencePlugin extends obsidian.Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
     CURRENT_CURRENCY = this.settings.currency || 'USD';
+  }
+
+  /* ── What's new — show once per update, or on demand ── */
+  showWhatsNew(force = false) {
+    const current = (this.manifest && this.manifest.version) || '';
+    const lastSeen = this.settings.lastSeenVersion || '';
+    if (!current) return;
+
+    // Which versions to show: every WHATS_NEW entry newer than lastSeen (and
+    // ≤ current). On manual trigger (`force`), show just the current version's.
+    let versions;
+    if (force) {
+      versions = WHATS_NEW[current] ? [current] : Object.keys(WHATS_NEW).sort(cmpVersion).reverse().slice(0, 1);
+    } else {
+      if (!lastSeen) {
+        // First install or upgrading from a pre-0.16.2 build with no stored
+        // version. Show only the current release's entry so brand-new users
+        // get a welcome, not a wall of changelogs.
+        versions = WHATS_NEW[current] ? [current] : [];
+      } else if (cmpVersion(current, lastSeen) <= 0) {
+        versions = [];
+      } else {
+        versions = Object.keys(WHATS_NEW)
+          .filter((v) => cmpVersion(v, lastSeen) > 0 && cmpVersion(v, current) <= 0)
+          .sort(cmpVersion)
+          .reverse();
+      }
+    }
+
+    // Always advance lastSeenVersion so we never nag again for this version.
+    if (!force && this.settings.lastSeenVersion !== current) {
+      this.settings.lastSeenVersion = current;
+      this.saveSettings();
+    }
+
+    if (versions.length === 0) return;
+    new CadenceWhatsNewModal(this.app, this, versions).open();
   }
 }
 
